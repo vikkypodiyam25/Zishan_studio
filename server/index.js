@@ -19,6 +19,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // before .env so the local values win while shared defaults can fill gaps.
 dotenv.config({ path: path.join(root, '.env.local') });
 dotenv.config({ path: path.join(root, '.env') });
+const mediaDir = path.resolve(process.env.MEDIA_DIR || (process.env.VERCEL
+  ? path.join(process.env.TMPDIR || '/tmp', 'zishan-studio-uploads')
+  : path.join(root, 'uploads')));
 const app = express();
 const port = Number(process.env.API_PORT || 3001);
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: true } : undefined });
@@ -32,7 +35,7 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Err
 app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : false);
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173', credentials: true }));
-app.use('/media', express.static(path.resolve(process.env.MEDIA_DIR || path.join(root, 'uploads')), { maxAge: '7d' }));
+app.use('/media', express.static(mediaDir, { maxAge: '7d' }));
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 12, standardHeaders: true, legacyHeaders: false });
 const apiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 150, standardHeaders: true, legacyHeaders: false });
@@ -258,7 +261,6 @@ app.get('/api/products/:slug', async (req, res) => {
   catch (error) { fail(res, error, 500); }
 });
 
-const mediaDir = path.resolve(process.env.MEDIA_DIR || path.join(root, 'uploads'));
 fs.mkdirSync(mediaDir, { recursive: true });
 const upload = multer({ storage: multer.diskStorage({ destination: mediaDir, filename: (_req,file,cb) => cb(null, `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`) }), limits: { fileSize: 8 * 1024 * 1024, files: 1 }, fileFilter: (_req,file,cb) => cb(null, ['image/jpeg','image/png','image/webp'].includes(file.mimetype)) });
 app.post('/api/admin/upload', ...adminAuth, upload.single('image'), (req, res) => { if (!req.file) return res.status(400).json({ error: 'Upload a PNG, JPG or WebP image under 8 MB.' }); res.status(201).json({ url: `/media/${req.file.filename}` }); });
