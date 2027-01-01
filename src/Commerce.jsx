@@ -8,9 +8,14 @@ const Commerce=createContext(null);
 export async function api(path,options={}){
   let response;
   try{response=await fetch(`/api${path}`,{credentials:'include',...options,headers:{...(options.body instanceof FormData?{}:{'content-type':'application/json'}),...(options.headers||{})}})}
-  catch{throw new Error('The store service is unavailable. Configure DATABASE_URL and JWT_SECRET in .env.local, then restart the API server.')}
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(data.error||'Request failed.');
+  catch{throw new Error('Cannot reach the store API. Check that this website is connected to the API server.')}
+  const contentType=response.headers.get('content-type')||'';
+  const data=await response.json().catch(()=>null);
+  if(!response.ok){
+    if(data?.error)throw new Error(data.error);
+    if(response.status===404||!contentType.includes('application/json'))throw new Error('This website is not connected to the store API. The API must be deployed and configured for this site.');
+    throw new Error(`The store API returned HTTP ${response.status}. Check the API server and try again.`);
+  }
   return data;
 }
 export function CommerceProvider({children}){
