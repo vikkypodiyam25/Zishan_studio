@@ -37,6 +37,17 @@ app.use('/media', express.static(path.resolve(process.env.MEDIA_DIR || path.join
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 12, standardHeaders: true, legacyHeaders: false });
 const apiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 150, standardHeaders: true, legacyHeaders: false });
 app.use('/api', apiLimiter);
+let vercelInitialization;
+if (process.env.VERCEL) app.use('/api', async (_req, res, next) => {
+  try {
+    if (!vercelInitialization) vercelInitialization = initializeApi().catch(error => { vercelInitialization = null; throw error; });
+    await vercelInitialization;
+    next();
+  } catch (error) {
+    console.error('Vercel API initialization failed:', error.message);
+    res.status(503).json({ error: 'The store API could not connect to its production database.' });
+  }
+});
 
 function cookies(req) {
   return Object.fromEntries((req.headers.cookie || '').split(';').filter(Boolean).map(part => {
@@ -422,17 +433,33 @@ app.use((error,_req,res,_next)=>{ console.error(error); if(error instanceof mult
 async function bootstrapAdmin() {
   const email=process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase(); const password=process.env.BOOTSTRAP_ADMIN_PASSWORD;
   if(!email || !password)return;
-  const existing=await pool.query('SELECT id FROM users WHERE email=$1',[email]);
-  if(existing.rowCount)return;
   if(password.length<14)throw new Error('BOOTSTRAP_ADMIN_PASSWORD must be at least 14 characters.');
-  await pool.query("INSERT INTO users(email,name,phone,password_hash,role) VALUES($1,$2,$3,$4,'admin')",[email,'Zishan Studio Admin',process.env.STUDIO_PHONE||'+918427901916',await bcrypt.hash(password,12)]);
+  const phone=process.env.STUDIO_PHONE||'+918427901916'; const hash=await bcrypt.hash(password,12);
+  const existing=await pool.query('SELECT id,role FROM users WHERE email=$1',[email]);
+  if(existing.rowCount){
+    if(existing.rows[0].role!=='admin')throw new Error('BOOTSTRAP_ADMIN_EMAIL belongs to a customer account.');
+    await pool.query('UPDATE users SET password_hash=$1,name=$2,phone=$3 WHERE id=$4',[hash,'Zishan Studio Admin',phone,existing.rows[0].id]);
+    return;
+  }
+  const admins=await pool.query("SELECT id FROM users WHERE role='admin'");
+  if(admins.rowCount===1){
+    await pool.query('UPDATE users SET email=$1,password_hash=$2,name=$3,phone=$4 WHERE id=$5',[email,hash,'Zishan Studio Admin',phone,admins.rows[0].id]);
+    console.log('Existing administrator synchronized with server bootstrap settings.');
+    return;
+  }
+  if(admins.rowCount>1)throw new Error('Multiple admin accounts exist. Match BOOTSTRAP_ADMIN_EMAIL to one existing admin.');
+  await pool.query("INSERT INTO users(email,name,phone,password_hash,role) VALUES($1,$2,$3,$4,'admin')",[email,'Zishan Studio Admin',phone,hash]);
   console.log('Initial admin account created from server environment.');
 }
-async function start() {
+async function initializeApi() {
   await pool.query('SELECT 1');
   await bootstrapAdmin();
+}
+async function start() {
+  await initializeApi();
   await releaseExpiredReservations();
   setInterval(releaseExpiredReservations,60*1000).unref();
   app.listen(port,()=>console.log(`Commerce API listening on http://localhost:${port}`));
 }
-start().catch(error=>{console.error('Commerce API could not start:',error.message);process.exit(1);});
+export default app;
+if(!process.env.VERCEL)start().catch(error=>{console.error('Commerce API could not start:',error.message);process.exit(1);});

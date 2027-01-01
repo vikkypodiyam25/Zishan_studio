@@ -10,7 +10,11 @@ Responsive storefront and commerce API for Zishan Studio.
 4. Run `npm run db:migrate` once to create the commerce schema.
 5. Run `npm run dev`. Vite serves the site on port 5173 and the API on port 3001.
 
-The first API start creates the admin account from the bootstrap email/password if that email does not exist yet. The password is never shipped to the browser. Remove the bootstrap password from the deployment environment after the initial account has been created.
+The API creates or synchronizes the single admin account from the bootstrap email/password when it starts. The password is only used on the server and is never shipped to the browser.
+
+## Vercel deployment
+
+The `api/[...path].js` function handles the commerce API on the same origin as the Vite storefront. `vercel.json` runs the PostgreSQL migration and frontend build for each deployment. Set `DATABASE_URL`, `JWT_SECRET`, `BOOTSTRAP_ADMIN_EMAIL`, and `BOOTSTRAP_ADMIN_PASSWORD` in the Vercel Production and Preview environments. `DATABASE_URL` must point to a PostgreSQL server reachable from Vercel. The configured bootstrap credentials synchronize the one admin account at API initialization, so changing them and redeploying resets the sign-in credentials.
 
 ## Storefront
 
